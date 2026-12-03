@@ -144,8 +144,15 @@ removed lines take the backgrounds of `diff-added` and `diff-removed` unless
 `diff-review-tint-added` or `diff-review-tint-removed` turn a tint off,
 leaving the fringe bar. A thread is `diff-review-comment`, its lines while
 open `diff-review-comment-range`. `diff-review-file-header` can leave the
-buffer's header line alone or name a function that makes one, and
-`diff-review-file-header-keys` drops the key hints.
+buffer's header line alone or name a function that makes one.
+
+The default file header starts with clickable **Prev** and **Next** buttons
+that walk hunks across files. **Viewed** marks the file viewed and advances,
+**Comment** uses the current line or region, **Focus** folds or unfolds
+unchanged lines, and **Overview** opens the review summary. In terminal
+Emacs, enable `xterm-mouse-mode` to receive clicks.
+Set `diff-review-file-header-keys` to `'toolbar` for buttons (the default),
+`t` for keyboard hints, or `nil` to hide both.
 
 ## Evil
 

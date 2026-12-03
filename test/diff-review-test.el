@@ -385,6 +385,20 @@ The repository has two commits and a dirty worktree touching two files."
       (diff-review-quit)
       (should (equal (buffer-local-value 'header-line-format b) "mine")))))
 
+(ert-deftest diff-review-test-header-line-can-compose ()
+  "A provider prepending header elements must leave the review evaluable."
+  (diff-review-test--with-repo
+    (delete-other-windows)
+    (diff-review-test--open repo)
+    (diff-review-next-file)
+    (with-current-buffer (window-buffer)
+      ;; lsp-headerline-breadcrumb-mode prepends this after connection.
+      (add-to-list 'header-line-format
+                   '(t (:eval (window-parameter nil 'lsp-headerline--string))))
+      (let ((review-element (cadr header-line-format)))
+        (should (eq (car-safe review-element) :eval))
+        (should (string-search "src/b.txt" (eval (cadr review-element))))))))
+
 (ert-deftest diff-review-test-header-line-left-alone ()
   (diff-review-test--with-repo
     (delete-other-windows)
@@ -523,7 +537,8 @@ TEXT defaults to changes at lines 2 and 4."
 (defun diff-review-test--header-keys ()
   "The key hints of the selected window's file header, from the first key."
   (with-current-buffer (window-buffer)
-    (let ((header (diff-review--file-header)))
+    (let* ((diff-review-file-header-keys t)
+           (header (diff-review--file-header)))
       (substring header (string-match "\\(C-c\\|\\]\\)" header)))))
 
 (ert-deftest diff-review-test-header-keys-share-the-prefix ()
@@ -554,6 +569,36 @@ TEXT defaults to changes at lines 2 and 4."
                       "g l" #'diff-review-overview))))))
       (should (equal (substring-no-properties (diff-review-test--header-keys))
                      "] c next hunk · z v viewed · g c comment · z f focus · g l overview")))))
+
+(ert-deftest diff-review-test-file-toolbar ()
+  "Header clicks navigate in the clicked window, including across files."
+  (diff-review-test--with-repo
+    (let ((diff-review-sidebar nil)
+          (diff-review-file-header-keys 'toolbar))
+      (diff-review-test--at-a repo)
+      (let ((file-window (selected-window)))
+        (select-window (split-window-right))
+        (switch-to-buffer "*scratch*")
+        (cl-labels ((click (label)
+                      (let* ((header (with-current-buffer (window-buffer file-window)
+                                       (diff-review--file-header)))
+                             (index (string-search label header))
+                             (position `(,file-window header-line (0 . 0) 0 (,header . ,index)))
+                             (keys (vector 'header-line (list 'mouse-1 position))))
+                        (should (eq (key-binding [header-line down-mouse-1] nil nil position)
+                                    #'ignore))
+                        (call-interactively (key-binding keys nil nil position) nil keys))))
+          (click "[Next]")
+          (should (eq (selected-window) file-window))
+          (should (diff-review-test--at "a.txt" 2))
+          (click "[Next]")
+          (should (diff-review-test--at "a.txt" 4))
+          (click "[Prev]")
+          (should (diff-review-test--at "a.txt" 2))
+          (click "[Prev]")
+          (should (diff-review-test--at "src/b.txt" 1)))
+        (let ((diff-review-file-header-keys nil))
+          (should-not (string-search "[Prev]" (diff-review--file-header))))))))
 
 (ert-deftest diff-review-test-mode-help-lists-the-keys ()
   "`C-h m' has a table of the prefix keys, and renders with no prefix."

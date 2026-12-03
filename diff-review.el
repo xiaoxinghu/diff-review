@@ -122,9 +122,13 @@ The header line the buffer had comes back when the review ends."
                  (const :tag "Leave the header line alone" nil)
                  (function :tag "A function returning the header")))
 
-(defcustom diff-review-file-header-keys t
-  "Whether the review's file header ends with hints for its keys."
-  :type 'boolean)
+(defcustom diff-review-file-header-keys 'toolbar
+  "Controls for the default file header.
+The symbol `toolbar' puts clickable buttons before the file status.
+The value t shows keyboard hints after the status, and nil hides both."
+  :type '(choice (const :tag "Clickable toolbar" toolbar)
+                 (const :tag "Keyboard hints" t)
+                 (const :tag "No controls" nil)))
 
 (defcustom diff-review-sidebar t
   "Whether a review starts with its sidebar shown."
@@ -2235,12 +2239,44 @@ shares is shown once, in front."
                  keys hints)
       (propertize " · " 'face 'shadow)))))
 
+(defun diff-review--header-button (label command help)
+  "Make a header button with LABEL that runs COMMAND and shows HELP."
+  (let ((map (make-sparse-keymap)))
+    ;; The default press binding can start a window resize and consume the click.
+    (define-key map [header-line down-mouse-1] #'ignore)
+    (define-key map [header-line mouse-1]
+      (lambda (event)
+        (interactive "e")
+        (select-window (posn-window (event-start event)))
+        (call-interactively command)
+        ;; A cross-file command can restore the old current buffer on return.
+        ;; Run the review's post-command hooks in the file now on screen.
+        (set-buffer (window-buffer (selected-window)))))
+    (propertize (format "[%s]" label)
+                'face 'mode-line-emphasis
+                'mouse-face 'highlight
+                'help-echo (format "%s (\\<diff-review-file-mode-map>\\[%s])"
+                                   help command)
+                'local-map map)))
+
+(defconst diff-review--file-toolbar
+  (mapconcat (lambda (button) (apply #'diff-review--header-button button))
+             '(("Prev" diff-review-previous-hunk "Previous hunk")
+               ("Next" diff-review-next-hunk "Next hunk")
+               ("Viewed" diff-review-viewed-and-next "Mark viewed and go to next unviewed file")
+               ("Comment" diff-review-comment "Comment on the region or current line")
+               ("Focus" diff-review-toggle-focus "Fold or unfold unchanged lines")
+               ("Overview" diff-review-overview "Open the review overview"))
+             " ")
+  "Mouse controls for the default file header.")
+
 (defun diff-review--file-header ()
-  "The header line of a file: its place, status, path, counts, hunk and keys."
+  "Return the review controls and status for this file's header."
   (let* ((hunk (diff-review--hunk-number))
          (hunks (length diff-review--hunks))
          (focus diff-review--focus)
-         (keys (if diff-review-file-header-keys
+         (toolbar (eq diff-review-file-header-keys 'toolbar))
+         (keys (if (eq diff-review-file-header-keys t)
                    (concat "   " (diff-review--key-hints
                                   '((diff-review-next-hunk . "next hunk")
                                     (diff-review-viewed-and-next . "viewed")
@@ -2252,6 +2288,7 @@ shares is shown once, in front."
           (i (diff-review--this-index)))
       (diff-review--in-review
         (concat
+         (when toolbar (concat " " diff-review--file-toolbar "  "))
          (propertize (format " %d/%d " (1+ i) (length diff-review--files)) 'face 'shadow)
          (propertize (plist-get file :status)
                      'face (diff-review--status-face (plist-get file :status)))
@@ -2424,9 +2461,11 @@ the prefix is needed once, for a run of these keys.
         (diff-review--set 'next-error-function #'diff-review--next-error)
         (when diff-review-file-header
           (diff-review--set 'header-line-format
-                            `(:eval (funcall ',(if (functionp diff-review-file-header)
-                                                   diff-review-file-header
-                                                 #'diff-review--file-header))))))
+                            ;; Keep the evaluation form as one element so other
+                            ;; header providers can prepend their own elements.
+                            `((:eval (funcall ',(if (functionp diff-review-file-header)
+                                                    diff-review-file-header
+                                                  #'diff-review--file-header)))))))
     (diff-review--undecorate)
     (remove-hook 'post-command-hook #'diff-review--track-threads t)
     (remove-hook 'change-major-mode-hook #'diff-review--before-major-mode t)
