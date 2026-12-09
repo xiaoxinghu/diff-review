@@ -64,7 +64,9 @@ In the overview and the sidebar:
 In a file, the commands sit under one prefix, `C-c _` by default, so the
 major mode keeps its own keys. With `repeat-mode` the prefix is typed once:
 `C-c _ n n v` walks two hunks and marks the file viewed. `M-g n` and `M-g p`
-walk the hunks too, with no prefix.
+walk the hunks too, with no prefix. Hunk jumps leave up to a third of the
+window for preceding context, using more of the window for taller hunks.
+Customize `diff-review-hunk-recenter` to use a fixed position.
 
 | Key                 | Command                                             |
 |---------------------|-----------------------------------------------------|

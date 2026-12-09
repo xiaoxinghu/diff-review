@@ -157,9 +157,13 @@ Without the tint they keep the fringe bar, which a terminal has not."
   "The fringe the hunk bars are drawn in, or nil for no bars."
   :type '(choice (const left) (const right) (const :tag "No bars" nil)))
 
-(defcustom diff-review-hunk-recenter 6
-  "The window line a hunk is shown on when moved to, or nil to center it."
-  :type '(choice (integer :tag "Line from the top") (const :tag "Center" nil)))
+(defcustom diff-review-hunk-recenter 'adaptive
+  "Where to show a hunk when moving to it.
+With `adaptive', leave room for preceding context when the hunk fits.
+An integer sets the window line from the top and nil centers point."
+  :type '(choice (const :tag "Fit the hunk with context" adaptive)
+                 (integer :tag "Line from the top")
+                 (const :tag "Center" nil)))
 
 (defcustom diff-review-author nil
   "The name your comments carry, or nil for git's `user.name', else your login."
@@ -2055,11 +2059,26 @@ On `post-command-hook' in a file under review; nothing elsewhere."
           (unless (eq open (overlay-get overlay 'diff-review-open))
             (diff-review--redraw-thread overlay open)))))))
 
-(defun diff-review--goto-line (line)
-  "Move to LINE, near the top of the window, opening the threads there."
+(defun diff-review--hunk-offset (line hunk)
+  "Return the number of rows to leave above HUNK starting at LINE.
+Point must be at LINE.  Measure the displayed hunk, including wraps
+and inline removals, up to the height of the window."
+  (let* ((last (save-excursion
+                 (goto-char (diff-review--line-pos
+                             (+ line (max 0 (1- (plist-get hunk :count))))))
+                 (line-end-position)))
+         (height (window-body-height nil t))
+         (used (cdr (window-text-pixel-size nil (point) last nil height))))
+    (max 0 (min (/ (window-body-height) 3)
+                (/ (- height used) (frame-char-height))))))
+
+(defun diff-review--goto-line (line &optional hunk)
+  "Move to LINE and open its threads, leaving room for HUNK if given."
   (goto-char (diff-review--line-pos line))
-  (recenter diff-review-hunk-recenter)
-  (diff-review--track-threads))
+  (diff-review--track-threads)
+  (recenter (if (eq diff-review-hunk-recenter 'adaptive)
+                (if hunk (diff-review--hunk-offset line hunk) 6)
+              diff-review-hunk-recenter)))
 
 (defun diff-review--goto-thread (comment)
   "Move to where COMMENT is drawn in this buffer."
@@ -2310,8 +2329,8 @@ shares is shown once, in front."
          keys)))))
 
 (defun diff-review--goto-hunk (hunk)
-  "Move to where HUNK starts, near the top of the window."
-  (diff-review--goto-line (diff-review--hunk-line hunk)))
+  "Move to where HUNK starts and scroll it into view."
+  (diff-review--goto-line (diff-review--hunk-line hunk) hunk))
 
 (defun diff-review-next-hunk ()
   "Go to the next hunk, continuing into the next file."
